@@ -51,6 +51,7 @@ typedef struct {
 	bool ref_standard_extensions;  /* Allow the use of REFerences (keywords REF_TO, REF, DREF, ^, NULL). */
 	bool ref_nonstand_extensions;  /* Allow the use of non-standard extensions to REF_TO datatypes: REF_TO ANY, and REF_TO in struct elements! */
 	bool nonliteral_in_array_size; /* Allow the use of constant non-literals when specifying size of arrays (ARRAY [1..max] OF INT) */
+	bool generate_plc_debug;       /* Generate IEC statement hooks and debug metadata. */
 	const char *includedir;        /* Include directory, where included files will be searched for... */
 	
    /* options specific to stage3 */

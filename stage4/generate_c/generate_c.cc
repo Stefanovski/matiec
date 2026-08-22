@@ -245,6 +245,7 @@ int  stage4_parse_options(char *options) {return 0;}
 
 
 #include "generate_c.hh"
+#include "generate_c_debug.cc"
 
 
 /***********************************************************************/
@@ -756,9 +757,13 @@ class generate_c_SFC_IL_ST_c: public null_visitor_c {
     symbol_c *scope;
     symbol_c *fbname;
     const char *variable_prefix;
+    generate_c_debug_c *debug;
+    uint32_t debug_pou_id;
 
   public:
-    generate_c_SFC_IL_ST_c(stage4out_c *s4o_ptr, symbol_c *name, symbol_c *scope, const char *variable_prefix = NULL);
+    generate_c_SFC_IL_ST_c(stage4out_c *s4o_ptr, symbol_c *name, symbol_c *scope,
+                           const char *variable_prefix = NULL,
+                           generate_c_debug_c *debug = NULL, uint32_t debug_pou_id = 0);
     
     /********************/
     /* 2.1.6 - Pragmas  */
@@ -802,12 +807,16 @@ class generate_c_SFC_IL_ST_c: public null_visitor_c {
 
 #include "generate_c_sfc.cc"
 
-generate_c_SFC_IL_ST_c::generate_c_SFC_IL_ST_c(stage4out_c *s4o_ptr, symbol_c *name, symbol_c *scope, const char *variable_prefix) {
+generate_c_SFC_IL_ST_c::generate_c_SFC_IL_ST_c(stage4out_c *s4o_ptr, symbol_c *name, symbol_c *scope,
+                                               const char *variable_prefix,
+                                               generate_c_debug_c *debug, uint32_t debug_pou_id) {
   if (NULL == scope) ERROR;
   this->s4o_ptr = s4o_ptr;
   this->scope = scope;
   this->fbname = name;
   this->variable_prefix = variable_prefix;
+  this->debug = debug;
+  this->debug_pou_id = debug_pou_id;
 }
 
 void *generate_c_SFC_IL_ST_c::visit(sequential_function_chart_c * symbol) {
@@ -823,7 +832,7 @@ void *generate_c_SFC_IL_ST_c::visit(instruction_list_c *symbol) {
 }
 
 void *generate_c_SFC_IL_ST_c::visit(statement_list_c *symbol) {
-  generate_c_st_c generate_c_st(s4o_ptr, fbname, scope, variable_prefix);
+  generate_c_st_c generate_c_st(s4o_ptr, fbname, scope, variable_prefix, debug, debug_pou_id);
   generate_c_st.generate(symbol);
   return NULL;
 }
@@ -885,7 +894,8 @@ class generate_c_pous_c {
      */
     /*   FUNCTION derived_function_name ':' elementary_type_name io_OR_function_var_declarations_list function_body END_FUNCTION */
     /* | FUNCTION derived_function_name ':' derived_type_name io_OR_function_var_declarations_list function_body END_FUNCTION */
-    static void handle_function(function_declaration_c *symbol, stage4out_c &s4o, bool print_declaration) {
+    static void handle_function(function_declaration_c *symbol, stage4out_c &s4o, bool print_declaration,
+                                generate_c_debug_c *debug, uint32_t debug_pou_id) {
       generate_c_vardecl_c          *vardecl = NULL;
       generate_c_base_and_typeid_c   print_base(&s4o);
       
@@ -1017,10 +1027,20 @@ class generate_c_pous_c {
       }
     
       /* (C) Function body */
-      generate_c_SFC_IL_ST_c generate_c_code(&s4o, symbol->derived_function_name, symbol);
+      if (debug != NULL) {
+        s4o.print(s4o.indent_spaces + "PLC_DBG_ENTER(");
+        s4o.print(static_cast<unsigned int>(debug_pou_id));
+        s4o.print(", PLC_DEBUG_INSTANCE_NONE);\n");
+      }
+      generate_c_SFC_IL_ST_c generate_c_code(&s4o, symbol->derived_function_name, symbol, NULL, debug, debug_pou_id);
       symbol->function_body->accept(generate_c_code);
       
       print_end_of_block_label(s4o);
+      if (debug != NULL) {
+        s4o.print(s4o.indent_spaces + "PLC_DBG_LEAVE(");
+        s4o.print(static_cast<unsigned int>(debug_pou_id));
+        s4o.print(", PLC_DEBUG_INSTANCE_NONE);\n");
+      }
       
       vardecl = new generate_c_vardecl_c(&s4o,
                     generate_c_vardecl_c::foutputassign_vf,
@@ -1055,7 +1075,8 @@ class generate_c_pous_c {
      */
     /*  FUNCTION_BLOCK derived_function_block_name io_OR_other_var_declarations function_block_body END_FUNCTION_BLOCK */
     //SYM_REF4(function_block_declaration_c, fblock_name, var_declarations, fblock_body, unused)
-    static void handle_function_block(function_block_declaration_c *symbol, stage4out_c &s4o, bool print_declaration) {
+    static void handle_function_block(function_block_declaration_c *symbol, stage4out_c &s4o, bool print_declaration,
+                                      generate_c_debug_c *debug, uint32_t debug_pou_id) {
       generate_c_vardecl_c          *vardecl;
       generate_c_sfcdecl_c          *sfcdecl;
       generate_c_base_and_typeid_c   print_base(&s4o);
@@ -1229,9 +1250,20 @@ class generate_c_pous_c {
         s4o.print("\n");
       
         /* (C.5) Function code */
-        generate_c_SFC_IL_ST_c generate_c_code(&s4o, symbol->fblock_name, symbol, FB_FUNCTION_PARAM"->");
+        if (debug != NULL) {
+          s4o.print(s4o.indent_spaces + "PLC_DBG_ENTER(");
+          s4o.print(static_cast<unsigned int>(debug_pou_id));
+          s4o.print(", PLC_DEBUG_INSTANCE_NONE);\n");
+        }
+        generate_c_SFC_IL_ST_c generate_c_code(&s4o, symbol->fblock_name, symbol,
+                                               FB_FUNCTION_PARAM"->", debug, debug_pou_id);
         symbol->fblock_body->accept(generate_c_code);
         print_end_of_block_label(s4o);
+        if (debug != NULL) {
+          s4o.print(s4o.indent_spaces + "PLC_DBG_LEAVE(");
+          s4o.print(static_cast<unsigned int>(debug_pou_id));
+          s4o.print(", PLC_DEBUG_INSTANCE_NONE);\n");
+        }
         s4o.print(s4o.indent_spaces + "return;\n");
         s4o.indent_left();
         s4o.print(s4o.indent_spaces + "} // ");
@@ -1266,7 +1298,8 @@ class generate_c_pous_c {
      */
     /*  PROGRAM program_type_name program_var_declarations_list function_block_body END_PROGRAM */
     //SYM_REF4(program_declaration_c, program_type_name, var_declarations, function_block_body, unused)
-    static void handle_program(program_declaration_c *symbol, stage4out_c &s4o, bool print_declaration) {
+    static void handle_program(program_declaration_c *symbol, stage4out_c &s4o, bool print_declaration,
+                               generate_c_debug_c *debug, uint32_t debug_pou_id) {
       generate_c_vardecl_c          *vardecl;
       generate_c_sfcdecl_c          *sfcdecl;
       generate_c_base_and_typeid_c   print_base(&s4o);
@@ -1406,9 +1439,20 @@ class generate_c_pous_c {
         s4o.print("\n");
       
         /* (C.5) Function code */
-        generate_c_SFC_IL_ST_c generate_c_code(&s4o, symbol->program_type_name, symbol, FB_FUNCTION_PARAM"->");
+        if (debug != NULL) {
+          s4o.print(s4o.indent_spaces + "PLC_DBG_ENTER(");
+          s4o.print(static_cast<unsigned int>(debug_pou_id));
+          s4o.print(", PLC_DEBUG_INSTANCE_NONE);\n");
+        }
+        generate_c_SFC_IL_ST_c generate_c_code(&s4o, symbol->program_type_name, symbol,
+                                               FB_FUNCTION_PARAM"->", debug, debug_pou_id);
         symbol->function_block_body->accept(generate_c_code);
         print_end_of_block_label(s4o);
+        if (debug != NULL) {
+          s4o.print(s4o.indent_spaces + "PLC_DBG_LEAVE(");
+          s4o.print(static_cast<unsigned int>(debug_pou_id));
+          s4o.print(", PLC_DEBUG_INSTANCE_NONE);\n");
+        }
         s4o.print(s4o.indent_spaces + "return;\n");
         s4o.indent_left();
         s4o.print(s4o.indent_spaces + "} // ");
@@ -2529,6 +2573,7 @@ class generate_c_c: public iterator_visitor_c {
     generate_c_typedecl_c          generate_c_typedecl;
     generate_c_implicit_typedecl_c generate_c_implicit_typedecl;
     generate_c_pous_c              generate_c_pous;
+    generate_c_debug_c            *debug;
     
     symbol_c   *current_configuration;
 
@@ -2552,9 +2597,10 @@ class generate_c_c: public iterator_visitor_c {
       current_builddir = builddir;
       current_configuration = NULL;
       allow_output = true;
+      debug = runtime_options.generate_plc_debug ? new generate_c_debug_c() : NULL;
     }
-            
-    ~generate_c_c(void) {}
+
+    ~generate_c_c(void) {delete debug;}
 
 
 
@@ -2597,6 +2643,7 @@ class generate_c_c: public iterator_visitor_c {
       }
       
       pous_incl_s4o.print("#include \"accessor.h\"\n#include \"iec_std_lib.h\"\n\n");
+      if (debug != NULL) pous_incl_s4o.print("#include \"plc_debug_runtime.h\"\n\n");
 
       for(int i = 0; i < symbol->n; i++) {
         symbol->get_element(i)->accept(*this);
@@ -2613,6 +2660,7 @@ class generate_c_c: public iterator_visitor_c {
 
       generate_location_list_c generate_location_list(&located_variables_s4o);
       symbol->accept(generate_location_list);
+      if (debug != NULL) debug->write_json(current_builddir);
       return NULL;
     }
 
@@ -2649,19 +2697,21 @@ class generate_c_c: public iterator_visitor_c {
 /* WARNING: The following code is buggy when generating an independent pair of files for each POU, as the
  *          specially created stage4out_c (s4o_c and s4o_h) will not comply with the enable/disable_code_generation_pragma_c
  */
-#define handle_pou(fname,pname) \
+#define handle_pou(fname,pname,pkind) \
       if (!allow_output) return NULL;\
+      const uint32_t debug_pou_id = (debug == NULL) ? 0 : debug->register_pou(pname, pkind);\
       if (generate_pou_filepairs__) {\
         const char *pou_name = get_datatype_info_c::get_id_str(pname);\
         stage4out_c s4o_c(current_builddir, pou_name, "c");\
         stage4out_c s4o_h(current_builddir, pou_name, "h");\
         s4o_c.print("#include \""); s4o_c.print(pou_name); s4o_c.print(".h\"\n");\
+        if (debug != NULL) s4o_c.print("#include \"plc_debug_runtime.h\"\n");\
         s4o_h.print("#ifndef __");  s4o_h.print(pou_name); s4o_h.print("_H\n");\
         s4o_h.print("#define __");  s4o_h.print(pou_name); s4o_h.print("_H\n");\
         generate_c_implicit_typedecl_c generate_c_implicit_typedecl__(&s4o_h);\
         symbol->accept(generate_c_implicit_typedecl__); /* generate implicitly delcared datatypes (arrays and ref_to) */\
-        generate_c_pous_c::fname(symbol, s4o_h, true); /* generate the <pou_name>.h file */\
-        generate_c_pous_c::fname(symbol, s4o_c, false);/* generate the <pou_name>.c file */\
+        generate_c_pous_c::fname(symbol, s4o_h, true,  debug, debug_pou_id); /* generate the <pou_name>.h file */\
+        generate_c_pous_c::fname(symbol, s4o_c, false, debug, debug_pou_id); /* generate the <pou_name>.c file */\
         s4o_h.print("#endif /* __");  s4o_h.print(pou_name); s4o_h.print("_H */\n");\
         /* add #include directives to the POUS.h and POUS.c files... */\
         pous_incl_s4o.print("#include \"");\
@@ -2672,15 +2722,15 @@ class generate_c_c: public iterator_visitor_c {
         pous_s4o.     print(".c\"\n");\
       } else {\
         symbol->accept(generate_c_implicit_typedecl);\
-        generate_c_pous_c::fname(symbol, pous_incl_s4o, true);\
-        generate_c_pous_c::fname(symbol, pous_s4o,      false);\
+        generate_c_pous_c::fname(symbol, pous_incl_s4o, true,  debug, debug_pou_id);\
+        generate_c_pous_c::fname(symbol, pous_s4o,      false, debug, debug_pou_id);\
       }
 
 /***********************/
 /* B 1.5.1 - Functions */
 /***********************/      
     void *visit(function_declaration_c *symbol) {
-      handle_pou(handle_function,symbol->derived_function_name)
+      handle_pou(handle_function,symbol->derived_function_name,"function")
       return NULL;
     }
     
@@ -2688,7 +2738,7 @@ class generate_c_c: public iterator_visitor_c {
 /* B 1.5.2 - Function Blocks */
 /*****************************/
     void *visit(function_block_declaration_c *symbol) {
-      handle_pou(handle_function_block,symbol->fblock_name)
+      handle_pou(handle_function_block,symbol->fblock_name,"function_block")
       return NULL;
     }
     
@@ -2696,7 +2746,7 @@ class generate_c_c: public iterator_visitor_c {
 /* B 1.5.3 - Programs */
 /**********************/    
     void *visit(program_declaration_c *symbol) {
-      handle_pou(handle_program,symbol->program_type_name)
+      handle_pou(handle_program,symbol->program_type_name,"program")
       return NULL;
     }
     

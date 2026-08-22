@@ -79,13 +79,17 @@ class generate_c_st_c: public generate_c_base_and_typeid_c {
 
     int fcall_number;
     symbol_c *fbname;
+    generate_c_debug_c *debug;
+    uint32_t debug_pou_id;
 
     bool first_subrange_case_list;
 
     variablegeneration_t wanted_variablegeneration;
 
   public:
-    generate_c_st_c(stage4out_c *s4o_ptr, symbol_c *name, symbol_c *scope, const char *variable_prefix = NULL)
+    generate_c_st_c(stage4out_c *s4o_ptr, symbol_c *name, symbol_c *scope,
+                    const char *variable_prefix = NULL,
+                    generate_c_debug_c *debug = NULL, uint32_t debug_pou_id = 0)
     : generate_c_base_and_typeid_c(s4o_ptr) {
       search_fb_instance_decl    = new search_fb_instance_decl_c   (scope);
       search_varfb_instance_type = new search_varfb_instance_type_c(scope);
@@ -97,6 +101,8 @@ class generate_c_st_c: public generate_c_base_and_typeid_c {
       current_param_type = NULL;
       fcall_number = 0;
       fbname = name;
+      this->debug = debug;
+      this->debug_pou_id = debug_pou_id;
       wanted_variablegeneration = expression_vg;
     }
 
@@ -113,6 +119,53 @@ class generate_c_st_c: public generate_c_base_and_typeid_c {
     }
 
   private:
+    bool is_debugged_control_statement(symbol_c *symbol) {
+      return (dynamic_cast<if_statement_c *>(symbol) != NULL) ||
+             (dynamic_cast<case_statement_c *>(symbol) != NULL) ||
+             (dynamic_cast<for_statement_c *>(symbol) != NULL) ||
+             (dynamic_cast<while_statement_c *>(symbol) != NULL) ||
+             (dynamic_cast<repeat_statement_c *>(symbol) != NULL);
+    }
+
+    const char *debug_statement_kind(symbol_c *symbol) {
+      if (dynamic_cast<assignment_statement_c *>(symbol) != NULL) return "assignment";
+      if (dynamic_cast<fb_invocation_c *>(symbol) != NULL) return "function_block_call";
+      if (dynamic_cast<function_invocation_c *>(symbol) != NULL) return "function_call";
+      if (dynamic_cast<return_statement_c *>(symbol) != NULL) return "return";
+      if (dynamic_cast<exit_statement_c *>(symbol) != NULL) return "exit";
+      if (dynamic_cast<continue_statement_c *>(symbol) != NULL) return "continue";
+      return "statement";
+    }
+
+    uint32_t debug_statement_id(symbol_c *symbol, const char *kind) {
+      return debug == NULL ? 0 : debug->register_statement(symbol, debug_pou_id, kind);
+    }
+
+    void print_debug_arguments(uint32_t statement_id) {
+      s4o.print(static_cast<unsigned int>(statement_id));
+      s4o.print(", ");
+      s4o.print(static_cast<unsigned int>(debug_pou_id));
+      s4o.print(", PLC_DEBUG_INSTANCE_NONE");
+    }
+
+    void print_debug_point(symbol_c *symbol, const char *kind) {
+      if (debug == NULL) return;
+      s4o.print("PLC_DBG_POINT(");
+      print_debug_arguments(debug_statement_id(symbol, kind));
+      s4o.print(");\n");
+    }
+
+    void print_debug_eval_begin(symbol_c *symbol, const char *kind) {
+      if (debug == NULL) return;
+      s4o.print("PLC_DBG_EVAL(");
+      print_debug_arguments(debug_statement_id(symbol, kind));
+      s4o.print(", (");
+    }
+
+    void print_debug_eval_end(void) {
+      if (debug != NULL) s4o.print("))");
+    }
+
     // Helper method to accept a symbol without variable prefix
     // This is used when we need to print variable names directly without
     // going through the getter/setter macros (e.g., for array subscripts in FB arrays)
@@ -1222,6 +1275,12 @@ void *visit(function_invocation_c *symbol) {
   int fdecl_mutiplicity =  function_symtable.count(symbol->function_name);
   if (fdecl_mutiplicity == 0) ERROR;
 
+  /* A function invocation is an IEC execution point even when it appears
+   * inside an assignment expression. Wrapping the generated expression keeps
+   * its value and evaluation order intact while allowing STEP to stop before
+   * entering the called POU. */
+  print_debug_eval_begin(symbol, "function_call");
+
   if (has_output_params) {
     fcall_number++;
     s4o.print("__");
@@ -1301,6 +1360,7 @@ void *visit(function_invocation_c *symbol) {
     s4o.print(FB_FUNCTION_PARAM);
   }
   s4o.print(")");
+  print_debug_eval_end();
   s4o.indent_left();
 
   CLEAR_PARAM_LIST()
@@ -1313,9 +1373,14 @@ void *visit(function_invocation_c *symbol) {
 /********************/
 void *visit(statement_list_c *symbol) {
   for(int i = 0; i < symbol->n; i++) {
-    print_line_directive(symbol->get_element(i));
+    symbol_c *statement = symbol->get_element(i);
+    print_line_directive(statement);
+    if ((debug != NULL) && !is_debugged_control_statement(statement)) {
+      s4o.print(s4o.indent_spaces);
+      print_debug_point(statement, debug_statement_kind(statement));
+    }
     s4o.print(s4o.indent_spaces);
-    symbol->get_element(i)->accept(*this);
+    statement->accept(*this);
     s4o.print(";\n");
   }
   return NULL;
@@ -1530,7 +1595,9 @@ void *visit(not_paramassign_c *symbol) {
 /********************************/
 void *visit(if_statement_c *symbol) {
   s4o.print("if (");
+  print_debug_eval_begin(symbol, "if_condition");
   symbol->expression->accept(*this);
+  print_debug_eval_end();
   s4o.print(") {\n");
   s4o.indent_right();
   symbol->statement_list->accept(*this);
@@ -1540,6 +1607,10 @@ void *visit(if_statement_c *symbol) {
   if (symbol->else_statement_list != NULL) {
     s4o.print(s4o.indent_spaces); s4o.print("} else {\n");
     s4o.indent_right();
+    if (debug != NULL) {
+      s4o.print(s4o.indent_spaces);
+      print_debug_point(symbol->else_statement_list, "else_entry");
+    }
     symbol->else_statement_list->accept(*this);
     s4o.indent_left();
   }
@@ -1553,7 +1624,9 @@ void *visit(elseif_statement_list_c *symbol) {return print_list(symbol);}
 /* helper symbol for elseif_statement_list */
 void *visit(elseif_statement_c *symbol) {
   s4o.print(s4o.indent_spaces); s4o.print("} else if (");
+  print_debug_eval_begin(symbol, "elsif_condition");
   symbol->expression->accept(*this);
+  print_debug_eval_end();
   s4o.print(") {\n");
   s4o.indent_right();
   symbol->statement_list->accept(*this);
@@ -1565,6 +1638,10 @@ void *visit(case_statement_c *symbol) {
   symbol_c *expression_type = symbol->expression->datatype;
   s4o.print("{\n");
   s4o.indent_right();
+  if (debug != NULL) {
+    s4o.print(s4o.indent_spaces);
+    print_debug_point(symbol, "case_selector");
+  }
   s4o.print(s4o.indent_spaces);
   if      (get_datatype_info_c::is_ANY_INT_literal(expression_type))
            get_datatype_info_c::lint_type_name.accept(*this);
@@ -1579,6 +1656,10 @@ void *visit(case_statement_c *symbol) {
   if (symbol->statement_list != NULL) {
     s4o.print(s4o.indent_spaces + "else {\n");
     s4o.indent_right();
+    if (debug != NULL) {
+      s4o.print(s4o.indent_spaces);
+      print_debug_point(symbol->statement_list, "case_else_entry");
+    }
     symbol->statement_list->accept(*this);
     s4o.indent_left();
     s4o.print(s4o.indent_spaces + "}\n");
@@ -1596,6 +1677,10 @@ void *visit(case_element_c *symbol) {
   symbol->case_list->accept(*this);
   s4o.print(" {\n");
   s4o.indent_right();
+  if (debug != NULL) {
+    s4o.print(s4o.indent_spaces);
+    print_debug_point(symbol, "case_arm_entry");
+  }
   symbol->statement_list->accept(*this);
   s4o.indent_left();
   s4o.print(s4o.indent_spaces + "}\n");
@@ -1658,6 +1743,11 @@ void *visit(for_statement_c *symbol) {
   s4o.print(s4o.indent_spaces + "while(1) {\n");
 
   s4o.indent_right();
+
+  if (debug != NULL) {
+    s4o.print(s4o.indent_spaces);
+    print_debug_point(symbol, "for_statement");
+  }
 
   /* increment part */
   s4o.print(s4o.indent_spaces + "if(__do_increment){\n");
@@ -1740,7 +1830,9 @@ void *visit(for_statement_c *symbol) {
 
 void *visit(while_statement_c *symbol) {
   s4o.print("while (");
+  print_debug_eval_begin(symbol, "while_condition");
   symbol->expression->accept(*this);
+  print_debug_eval_end();
   s4o.print(") {\n");
   s4o.indent_right();
   symbol->statement_list->accept(*this);
@@ -1752,6 +1844,10 @@ void *visit(while_statement_c *symbol) {
 void *visit(repeat_statement_c *symbol) {
   s4o.print("do {\n");
   s4o.indent_right();
+  if (debug != NULL) {
+    s4o.print(s4o.indent_spaces);
+    print_debug_point(symbol, "repeat_iteration");
+  }
   symbol->statement_list->accept(*this);
   s4o.indent_left();
   s4o.print(s4o.indent_spaces); s4o.print("} while(!(");
