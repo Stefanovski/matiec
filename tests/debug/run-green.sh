@@ -14,13 +14,18 @@ debug_dir=$work_dir/debug
 production_dir=$work_dir/production
 repeat_dir=$work_dir/repeat
 statements_dir=$work_dir/statements
+include_dir=$work_dir/include
 trap 'rm -rf "$work_dir"' EXIT HUP INT TERM
-mkdir -p "$debug_dir" "$production_dir" "$repeat_dir" "$statements_dir"
+mkdir -p "$debug_dir" "$production_dir" "$repeat_dir" "$statements_dir" "$include_dir"
 
 "$compiler" -g -I "$compiler_dir/lib" -T "$debug_dir" "$source_dir/green.st"
 "$compiler" -g -I "$compiler_dir/lib" -T "$repeat_dir" "$source_dir/green.st"
 "$compiler" -I "$compiler_dir/lib" -T "$production_dir" "$source_dir/green.st"
 "$compiler" -g -I "$compiler_dir/lib" -T "$statements_dir" "$source_dir/statements.st"
+(
+  cd "$source_dir"
+  "$compiler" -g -I "$compiler_dir/lib" -T "$include_dir" include-main.st
+)
 
 test -s "$debug_dir/program.debug.json"
 grep -q '"format": "eurosonic-plc-debug"' "$debug_dir/program.debug.json"
@@ -48,5 +53,12 @@ done
 
 grep -q 'PLC_DBG_EVAL' "$statements_dir/POUS.c"
 grep -q 'PLC_DBG_POINT' "$statements_dir/POUS.c"
+
+grep -q '__SET_VAR(data__->,COUNTER' "$include_dir/POUS.c"
+if grep -q '#include "include-body.st"' "$include_dir/POUS.c"; then
+  echo 'body-local IEC include leaked into generated C output' >&2
+  exit 1
+fi
+grep -q '"file": "include-body.st"' "$include_dir/program.debug.json"
 
 echo 'matiec IEC debug green test: OK'

@@ -986,7 +986,7 @@ incompl_location	%[IQM]\*
 	/***************************/
 
 	/* We start off by searching for the pragmas we handle in the lexical parser. */
-<INITIAL>{file_include_pragma}	unput_text(0); yy_push_state(include_beg);
+<INITIAL,body_state>{file_include_pragma}	unput_text(0); yy_push_state(include_beg);
 
 	/* Pragmas sent to syntax analyser (bison) */
 	/* NOTE: In the vardecl_list_state we only process the pragmas between two consecutive VAR .. END_VAR blocks.
