@@ -1253,7 +1253,7 @@ class generate_c_pous_c {
         if (debug != NULL) {
           s4o.print(s4o.indent_spaces + "PLC_DBG_ENTER(");
           s4o.print(static_cast<unsigned int>(debug_pou_id));
-          s4o.print(", PLC_DEBUG_INSTANCE_NONE);\n");
+          s4o.print(", (uint32_t)(uintptr_t)" FB_FUNCTION_PARAM ");\n");
         }
         generate_c_SFC_IL_ST_c generate_c_code(&s4o, symbol->fblock_name, symbol,
                                                FB_FUNCTION_PARAM"->", debug, debug_pou_id);
@@ -1262,7 +1262,7 @@ class generate_c_pous_c {
         if (debug != NULL) {
           s4o.print(s4o.indent_spaces + "PLC_DBG_LEAVE(");
           s4o.print(static_cast<unsigned int>(debug_pou_id));
-          s4o.print(", PLC_DEBUG_INSTANCE_NONE);\n");
+          s4o.print(", (uint32_t)(uintptr_t)" FB_FUNCTION_PARAM ");\n");
         }
         s4o.print(s4o.indent_spaces + "return;\n");
         s4o.indent_left();
@@ -1442,7 +1442,7 @@ class generate_c_pous_c {
         if (debug != NULL) {
           s4o.print(s4o.indent_spaces + "PLC_DBG_ENTER(");
           s4o.print(static_cast<unsigned int>(debug_pou_id));
-          s4o.print(", PLC_DEBUG_INSTANCE_NONE);\n");
+          s4o.print(", (uint32_t)(uintptr_t)" FB_FUNCTION_PARAM ");\n");
         }
         generate_c_SFC_IL_ST_c generate_c_code(&s4o, symbol->program_type_name, symbol,
                                                FB_FUNCTION_PARAM"->", debug, debug_pou_id);
@@ -1451,7 +1451,7 @@ class generate_c_pous_c {
         if (debug != NULL) {
           s4o.print(s4o.indent_spaces + "PLC_DBG_LEAVE(");
           s4o.print(static_cast<unsigned int>(debug_pou_id));
-          s4o.print(", PLC_DEBUG_INSTANCE_NONE);\n");
+          s4o.print(", (uint32_t)(uintptr_t)" FB_FUNCTION_PARAM ");\n");
         }
         s4o.print(s4o.indent_spaces + "return;\n");
         s4o.indent_left();

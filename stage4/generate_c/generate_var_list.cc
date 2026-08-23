@@ -500,10 +500,10 @@ class generate_var_list_c: protected generate_c_base_and_typeid_c {
     }
     
     void declare_variable(symbol_c *symbol) {
-      // Structures are not supported in debugging
       switch (search_type_symbol->current_var_type_category) {
           case search_type_symbol_c::structure_vtc:
-          return;
+          // Emit the structure descriptor and recurse into its elementary fields below.
+          break;
           case search_type_symbol_c::array_vtc:
           // Arrays need special handling - generate entries for each element
           declare_array_elements(symbol);
