@@ -216,14 +216,15 @@ class generate_var_list_c: protected generate_c_base_and_typeid_c {
         symbol_c *array_var;
         std::vector<int64_t> indices;
         stage4out_c *s4o_ptr;
+        bool wrapped;
         
-        array_element_symbol_c(symbol_c *var, const std::vector<int64_t> &idx, stage4out_c *s4o) 
-          : array_var(var), indices(idx), s4o_ptr(s4o) {}
+        array_element_symbol_c(symbol_c *var, const std::vector<int64_t> &idx, stage4out_c *s4o, bool wrapped = true)
+          : array_var(var), indices(idx), s4o_ptr(s4o), wrapped(wrapped) {}
         
         virtual void *accept(visitor_c &visitor) {
           // When visited, print the array variable name followed by subscripts
           array_var->accept(visitor);
-          s4o_ptr->print(".value.table[");
+          s4o_ptr->print(wrapped ? ".value.table[" : ".table[");
           for (size_t i = 0; i < indices.size(); i++) {
             if (i > 0) s4o_ptr->print("][");
             // Indices are already zero-based, print directly
@@ -232,6 +233,21 @@ class generate_var_list_c: protected generate_c_base_and_typeid_c {
           s4o_ptr->print("]");
           return NULL;
         }
+    };
+
+    class structure_value_symbol_c : public symbol_c {
+      symbol_c *variable;
+      stage4out_c *output;
+      bool wrapped;
+      bool *c_path;
+    public:
+      structure_value_symbol_c(symbol_c *var, stage4out_c *out, bool wrap, bool *printing_c)
+        : variable(var), output(out), wrapped(wrap), c_path(printing_c) {}
+      virtual void *accept(visitor_c &visitor) {
+        variable->accept(visitor);
+        if (wrapped && *c_path) output->print(".value");
+        return NULL;
+      }
     };
 
     typedef enum {
@@ -263,6 +279,8 @@ class generate_var_list_c: protected generate_c_base_and_typeid_c {
     std::list<SYMBOL> current_symbol_list;
     search_type_symbol_c *search_type_symbol;
     unsigned int is_retain;
+    unsigned int structure_depth;
+    bool printing_c_path;
 
   public:
     generate_var_list_c(stage4out_c *s4o_ptr, symbol_c *scope)
@@ -274,6 +292,8 @@ class generate_var_list_c: protected generate_c_base_and_typeid_c {
       current_declarationtype = none_dt;
       current_var_class_category = none_vcc;
       is_retain = 0;
+      structure_depth = 0;
+      printing_c_path = false;
     }
     
     ~generate_var_list_c(void) {
@@ -384,7 +404,7 @@ class generate_var_list_c: protected generate_c_base_and_typeid_c {
       if (fb_decl == NULL) {
         // Not a user-defined FB, might be standard library FB
         // For standard FBs, push the array element and call accept on the type
-        array_element_symbol_c *array_elem = new array_element_symbol_c(var_name, indices, &s4o);
+        array_element_symbol_c *array_elem = new array_element_symbol_c(var_name, indices, &s4o, structure_depth == 0);
         SYMBOL *current_name = new SYMBOL;
         current_name->symbol = array_elem;
         current_symbol_list.push_back(*current_name);
@@ -400,7 +420,7 @@ class generate_var_list_c: protected generate_c_base_and_typeid_c {
       
       // Visit the FB declaration to generate field entries
       // We need to temporarily add the array element to the symbol list
-      array_element_symbol_c *array_elem = new array_element_symbol_c(var_name, indices, &s4o);
+      array_element_symbol_c *array_elem = new array_element_symbol_c(var_name, indices, &s4o, structure_depth == 0);
       SYMBOL *current_name = new SYMBOL;
       current_name->symbol = array_elem;
       current_symbol_list.push_back(*current_name);
@@ -422,24 +442,26 @@ class generate_var_list_c: protected generate_c_base_and_typeid_c {
       
       // Check if element is a function block
       bool is_fb = get_datatype_info_c::is_function_block(element_type);
+      bool is_structure = get_datatype_info_c::is_structure(element_type);
       
-      if (is_fb) {
-        // For FB arrays, generate entry for the FB instance and then its fields
+      if (is_fb || is_structure) {
+        // For compound arrays, generate entry for the FB instance and then its fields
         // First, generate the FB instance entry
         print_var_number();
-        s4o.print(";FB;");
+        s4o.print(is_fb ? ";FB;" : ";STRUCT;");
         print_symbol_list();
         var_name->accept(*this);
-        s4o.print(".value.table[");
+        s4o.print(structure_depth == 0 ? ".value.table[" : ".table[");
         for (size_t i = 0; i < indices.size(); i++) {
           if (i > 0) s4o.print("][");
           // Indices are already zero-based, print directly
           s4o.print_long_long_integer(indices[i], false);
         }
         s4o.print("];");
+        printing_c_path = true;
         print_symbol_list();
         var_name->accept(*this);
-        s4o.print(".value.table[");
+        s4o.print(structure_depth == 0 ? ".value.table[" : ".table[");
         for (size_t i = 0; i < indices.size(); i++) {
           if (i > 0) s4o.print("][");
           s4o.print_long_long_integer(indices[i], false);
@@ -452,23 +474,40 @@ class generate_var_list_c: protected generate_c_base_and_typeid_c {
         
         // Now generate entries for FB fields
         // We need to manually generate field entries with the correct array subscript path
-        declare_fb_array_element_fields(var_name, element_type, indices);
+        symbol_c *saved_type = current_var_type_symbol;
+        symbol_c *saved_name = current_var_type_name;
+        search_type_symbol_c::vartypecategory_t saved_category = search_type_symbol->current_var_type_category;
+        if (is_fb) {
+          declare_fb_array_element_fields(var_name, element_type, indices);
+        } else {
+          array_element_symbol_c element(var_name, indices, &s4o, structure_depth == 0);
+          SYMBOL path = { &element };
+          current_symbol_list.push_back(path);
+          ++structure_depth;
+          element_type->accept(*this);
+          --structure_depth;
+          current_symbol_list.pop_back();
+        }
+        current_var_type_symbol = saved_type;
+        current_var_type_name = saved_name;
+        search_type_symbol->current_var_type_category = saved_category;
       } else {
         // For elementary type arrays, generate a single entry
         print_var_number();
         s4o.print(";VAR;");
         print_symbol_list();
         var_name->accept(*this);
-        s4o.print(".value.table[");
+        s4o.print(structure_depth == 0 ? ".value.table[" : ".table[");
         for (size_t i = 0; i < indices.size(); i++) {
           if (i > 0) s4o.print("][");
           // Indices are already zero-based, print directly
           s4o.print_long_long_integer(indices[i], false);
         }
         s4o.print("];");
+        printing_c_path = true;
         print_symbol_list();
         var_name->accept(*this);
-        s4o.print(".value.table[");
+        s4o.print(structure_depth == 0 ? ".value.table[" : ".table[");
         for (size_t i = 0; i < indices.size(); i++) {
           if (i > 0) s4o.print("][");
           s4o.print_long_long_integer(indices[i], false);
@@ -538,7 +577,7 @@ class generate_var_list_c: protected generate_c_base_and_typeid_c {
              s4o.print("OUT");
              break;
             default:
-             s4o.print("VAR");
+             s4o.print(structure_depth ? "VAR_RAW" : "VAR");
              break;
           }
           break;
@@ -547,6 +586,7 @@ class generate_var_list_c: protected generate_c_base_and_typeid_c {
       print_symbol_list();
       symbol->accept(*this);
       s4o.print(";");
+      printing_c_path = true;
       print_symbol_list();
       symbol->accept(*this);
       s4o.print(";");
@@ -558,15 +598,21 @@ class generate_var_list_c: protected generate_c_base_and_typeid_c {
           print_retain();
           s4o.print(";\n");
           if (this->current_var_class_category != external_vcc) {
-              SYMBOL *current_name;
-              symbol_c *tmp_var_type;
-              current_name = new SYMBOL;
-              current_name->symbol = symbol;
-              tmp_var_type = this->current_var_type_symbol;
-              current_symbol_list.push_back(*current_name);
-              this->current_var_type_symbol->accept(*this);
+              symbol_c *saved_type = current_var_type_symbol;
+              symbol_c *saved_name = current_var_type_name;
+              search_type_symbol_c::vartypecategory_t saved_category = search_type_symbol->current_var_type_category;
+              unsigned int saved_depth = structure_depth;
+              bool is_structure = saved_category == search_type_symbol_c::structure_vtc;
+              structure_value_symbol_c value(symbol, &s4o, is_structure && !structure_depth, &printing_c_path);
+              SYMBOL path = { &value };
+              current_symbol_list.push_back(path);
+              structure_depth = is_structure ? structure_depth + 1 : 0;
+              saved_type->accept(*this);
               current_symbol_list.pop_back();
-              this->current_var_type_symbol = tmp_var_type;
+              structure_depth = saved_depth;
+              current_var_type_symbol = saved_type;
+              current_var_type_name = saved_name;
+              search_type_symbol->current_var_type_category = saved_category;
           }
           break;
         case search_type_symbol_c::array_vtc:
@@ -595,6 +641,7 @@ class generate_var_list_c: protected generate_c_base_and_typeid_c {
     }
 
     void print_var_number(void) {
+      printing_c_path = false;
       char str[10];
       sprintf(str, "%d", current_var_number);
       s4o.print(str);

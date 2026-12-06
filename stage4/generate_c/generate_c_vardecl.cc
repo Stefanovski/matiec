@@ -1202,6 +1202,18 @@ class generate_c_vardecl_c: protected generate_c_base_and_typeid_c {
      */
     symbol_c *globalnamespace;
 
+    void init_compound_retain(symbol_c *names) {
+      list_c *variables = dynamic_cast<list_c *>(names);
+      if (variables == NULL) ERROR;
+      for (int i = 0; i < variables->n; ++i) {
+        s4o.print("\n" + s4o.indent_spaces + "__INIT_RETAIN(");
+        print_variable_prefix();
+        variables->get_element(i)->accept(*this);
+        print_retain();
+        s4o.print(")\n");
+      }
+    }
+
     void *print_retain(void) {
       s4o.print(",");
       switch (current_varqualifier) {
@@ -1755,6 +1767,7 @@ void *visit(array_var_init_decl_c *symbol) {
     array_initialization->set_varqualifier(this->current_varqualifier);
     array_initialization->init_array(symbol->var1_list, this->current_var_type_symbol, this->current_var_init_symbol);
     delete array_initialization;
+    init_compound_retain(symbol->var1_list);
   }
   else
     symbol->var1_list->accept(*this);
@@ -1788,6 +1801,7 @@ void *visit(structured_var_init_decl_c *symbol) {
     structure_initialization->set_variable_prefix(get_variable_prefix());
     structure_initialization->init_structure(symbol->var1_list, this->current_var_type_symbol, this->current_var_init_symbol);
     delete structure_initialization;
+    init_compound_retain(symbol->var1_list);
   }
   else
     symbol->var1_list->accept(*this);
@@ -1898,6 +1912,7 @@ void *visit(array_var_declaration_c *symbol) {
     array_initialization->set_varqualifier(this->current_varqualifier);
     array_initialization->init_array(symbol->var1_list, this->current_var_type_symbol, this->current_var_init_symbol);
     delete array_initialization;
+    init_compound_retain(symbol->var1_list);
   }
   else
     symbol->var1_list->accept(*this);
@@ -1952,6 +1967,7 @@ void *visit(structured_var_declaration_c *symbol) {
     structure_initialization->set_variable_prefix(get_variable_prefix());
     structure_initialization->init_structure(symbol->var1_list, this->current_var_type_symbol, this->current_var_init_symbol);
     delete structure_initialization;
+    init_compound_retain(symbol->var1_list);
   }
   else
     /* now to produce the c equivalent... */

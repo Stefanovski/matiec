@@ -116,6 +116,8 @@ class find_forward_dependencies_c: public search_visitor_c {
   // return NULL if the symbol is already in the declared_identifiers symbol table, otherwise return the missing symbol!
   void *visit(            poutype_identifier_c *symbol)
     {if (declared_identifiers->find(symbol) != declared_identifiers->end()) return NULL; else return symbol;}
+  void *visit(derived_datatype_identifier_c *symbol)
+    {if (declared_identifiers->find(symbol) != declared_identifiers->end()) return NULL; else return symbol;}
 };   /* class find_forward_dependencies_c */
 
 
@@ -143,6 +145,7 @@ class pou_count_c: public search_visitor_c {
     /**************************************/
     /* B.1.5 - Program organization units */
     /**************************************/
+    void *visit(type_declaration_list_c *symbol) {count += symbol->n; return NULL;}
     void *visit(      function_declaration_c *symbol) {count++; return NULL;}
     void *visit(function_block_declaration_c *symbol) {count++; return NULL;} 
     void *visit(       program_declaration_c *symbol) {count++; return NULL;} 
@@ -205,7 +208,17 @@ void *remove_forward_dependencies_c::handle_library_symbol(symbol_c *symbol, sym
       declared_identifiers.insert(name, NULL);  // only add if not yet in the symbol table (an overloaded version of this same POU could have been inderted previously!)
   inserted_symbols.insert(symbol);
   new_tree->add_element(current_code_generation_pragma);  
-  new_tree->add_element(symbol);  
+  if (dynamic_cast<simple_type_declaration_c *>(symbol) || dynamic_cast<subrange_type_declaration_c *>(symbol) ||
+      dynamic_cast<enumerated_type_declaration_c *>(symbol) || dynamic_cast<array_type_declaration_c *>(symbol) ||
+      dynamic_cast<structure_type_declaration_c *>(symbol) || dynamic_cast<string_type_declaration_c *>(symbol) ||
+      dynamic_cast<ref_type_decl_c *>(symbol)) {
+    // Split TYPE groups so a POU can be emitted between dependent datatypes.
+    type_declaration_list_c *types = new type_declaration_list_c;
+    types->add_element(symbol);
+    new_tree->add_element(new data_type_declaration_c(types));
+  } else {
+    new_tree->add_element(symbol);
+  }
   return NULL;
 }
 
@@ -232,13 +245,8 @@ void remove_forward_dependencies_c::print_circ_error(library_c *symbol) {
 void *remove_forward_dependencies_c::visit(library_c *symbol) {
   /* this method is the expected entry point for this visitor, and implements the main algorithm of the visitor */
   
-  /* first insert all the derived datatype declarations, in the same order by which they are delcared in the original AST */
-  /* Since IEC 61131-3 does not allow FBs in arrays or structures, it is actually safe to place all the datatypes before all the POUs! */
-  for (int i = 0; i < symbol->n; i++) 
-    if (NULL != dynamic_cast <data_type_declaration_c *>(symbol->get_element(i)))
-      new_tree->add_element(symbol->get_element(i));  
-
-  /* now do the POUs, in whatever order is necessary to guarantee no forward references. */    
+  /* Datatypes may contain FBs in this fork. Order them together with POUs,
+   * otherwise arrays of FBs refer to C types that have not yet been emitted. */
   long long int old_tree_pou_count = pou_count_c::get_count(symbol);
     // if no code generation pragma exists before the first entry in the library, the default is to enable code generation.
   enable_code_generation_pragma_c *default_code_generation_pragma = new enable_code_generation_pragma_c; 
@@ -257,6 +265,21 @@ void *remove_forward_dependencies_c::visit(library_c *symbol) {
   return NULL;
 }
 
+
+void *remove_forward_dependencies_c::visit(simple_type_declaration_c *symbol)
+  {return handle_library_symbol(symbol, symbol->simple_type_name, symbol->simple_spec_init);}
+void *remove_forward_dependencies_c::visit(subrange_type_declaration_c *symbol)
+  {return handle_library_symbol(symbol, symbol->subrange_type_name, symbol->subrange_spec_init);}
+void *remove_forward_dependencies_c::visit(enumerated_type_declaration_c *symbol)
+  {return handle_library_symbol(symbol, symbol->enumerated_type_name, symbol->enumerated_spec_init);}
+void *remove_forward_dependencies_c::visit(array_type_declaration_c *symbol)
+  {return handle_library_symbol(symbol, symbol->identifier, symbol->array_spec_init);}
+void *remove_forward_dependencies_c::visit(structure_type_declaration_c *symbol)
+  {return handle_library_symbol(symbol, symbol->structure_type_name, symbol->structure_specification);}
+void *remove_forward_dependencies_c::visit(string_type_declaration_c *symbol)
+  {return handle_library_symbol(symbol, symbol->string_type_name, symbol->elementary_string_type_name);}
+void *remove_forward_dependencies_c::visit(ref_type_decl_c *symbol)
+  {return handle_library_symbol(symbol, symbol->ref_type_name, symbol->ref_spec_init);}
 
 /**************************************/
 /* B.1.5 - Program organization units */

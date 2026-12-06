@@ -94,6 +94,13 @@ class remove_forward_dependencies_c: public search_visitor_c {
     /**************************************/
     /* B.1.5 - Program organization units */
     /**************************************/
+    void *visit(simple_type_declaration_c *symbol);
+    void *visit(subrange_type_declaration_c *symbol);
+    void *visit(enumerated_type_declaration_c *symbol);
+    void *visit(array_type_declaration_c *symbol);
+    void *visit(structure_type_declaration_c *symbol);
+    void *visit(string_type_declaration_c *symbol);
+    void *visit(ref_type_decl_c *symbol);
     void *visit(function_declaration_c *symbol);
     void *visit(function_block_declaration_c *symbol);
     void *visit(program_declaration_c *symbol);
